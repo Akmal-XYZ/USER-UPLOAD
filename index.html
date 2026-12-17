@@ -271,6 +271,15 @@
         line-height: 1;
         margin-top: -1px;
       }
+      .btn-add-video .optional {
+        font-size: 10px;
+        font-weight: 400;
+        font-style: italic;
+        letter-spacing: 0.2px;
+        text-transform: none;
+        color: rgba(232, 226, 217, 0.42);
+        margin-left: 1px;
+      }
       .btn-add-video:hover {
         border-color: rgba(200, 169, 110, 0.65);
         background: rgba(200, 169, 110, 0.08);
@@ -575,7 +584,8 @@
       <div class="action-stack" id="actionStack">
         <button type="button" class="btn-add-video" onclick="openVideoFile()" id="btnAddVideo">
           <span class="plus" aria-hidden="true">+</span>
-          <span>Tambahkan Video (tidak wajib)</span>
+          <span>Tambahkan Video</span>
+          <span class="optional">(tidak wajib)</span>
         </button>
 
         <button type="button" class="btn-upload" onclick="openPopup()" id="btnUpload">
