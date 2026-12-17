@@ -176,8 +176,107 @@
         background: var(--glass-border);
         margin: 28px 0 0;
       }
+      .video-selected {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 16px;
+        padding: 11px 13px;
+        border-radius: 12px;
+        border: 1px solid rgba(200, 169, 110, 0.25);
+        background: rgba(200, 169, 110, 0.07);
+      }
+      .video-selected-info {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .video-icon {
+        flex: 0 0 auto;
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        color: var(--accent);
+        border: 1px solid rgba(200, 169, 110, 0.3);
+        border-radius: 9px;
+        background: rgba(200, 169, 110, 0.08);
+      }
+      .video-meta {
+        min-width: 0;
+      }
+      .video-name {
+        font-size: 12.5px;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .video-sub {
+        margin-top: 2px;
+        font-size: 10.5px;
+        color: var(--text-dim);
+        letter-spacing: 0.3px;
+      }
+      .video-remove {
+        flex: 0 0 auto;
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(0, 0, 0, 0.3);
+        color: rgba(255, 255, 255, 0.7);
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+        transition: 0.2s;
+      }
+      .video-remove:hover {
+        border-color: rgba(200, 169, 110, 0.4);
+        color: var(--accent);
+      }
+      .action-stack {
+        display: none;
+        flex-direction: column;
+        gap: 13px;
+        margin-top: 22px;
+      }
+      .btn-add-video {
+        width: 100%;
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        background: rgba(200, 169, 110, 0.04);
+        border: 1px dashed rgba(200, 169, 110, 0.32);
+        color: var(--accent);
+        border-radius: 11px;
+        font-family: "DM Sans", sans-serif;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: border-color 0.3s, background 0.3s, transform 0.25s;
+      }
+      .btn-add-video .plus {
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 1;
+        margin-top: -1px;
+      }
+      .btn-add-video:hover {
+        border-color: rgba(200, 169, 110, 0.65);
+        background: rgba(200, 169, 110, 0.08);
+        transform: translateY(-1px);
+      }
       .btn-upload {
-        margin-top: 28px;
         width: 100%;
         padding: 15px;
         background: transparent;
@@ -451,6 +550,7 @@
       </div>
 
       <input type="file" id="fileInput" accept="image/*" multiple />
+      <input type="file" id="videoInput" accept="video/*" />
 
       <div class="counter" id="counterWrap" style="display: none">
         <div class="counter-label">Foto terpilih</div>
@@ -458,11 +558,30 @@
       </div>
 
       <div class="preview" id="preview"></div>
+
+      <div class="video-selected" id="videoSelected">
+        <div class="video-selected-info">
+          <div class="video-icon" aria-hidden="true">▶</div>
+          <div class="video-meta">
+            <div class="video-name" id="videoName"></div>
+            <div class="video-sub">Video terpilih · opsional</div>
+          </div>
+        </div>
+        <button type="button" class="video-remove" onclick="removeVideo()" aria-label="Hapus video terpilih">×</button>
+      </div>
+
       <div class="divider" id="divider" style="display: none"></div>
 
-      <button class="btn-upload" onclick="openPopup()" id="btnUpload" style="display: none">
-        Upload Sekarang
-      </button>
+      <div class="action-stack" id="actionStack">
+        <button type="button" class="btn-add-video" onclick="openVideoFile()" id="btnAddVideo">
+          <span class="plus" aria-hidden="true">+</span>
+          <span>Tambahkan Video (tidak wajib)</span>
+        </button>
+
+        <button type="button" class="btn-upload" onclick="openPopup()" id="btnUpload">
+          Upload Sekarang
+        </button>
+      </div>
     </div>
 
     <div class="popup" id="popup">
@@ -507,7 +626,7 @@
         <div class="warning-icon">⚠</div>
         <div class="warning-title">Perhatian</div>
         <div class="warning-text">
-          Setelah diupload, foto tidak dapat diubah atau dihapus.<br /><br />
+          Setelah diupload, foto dan video tidak dapat diubah atau dihapus.<br /><br />
           Untuk revisi, buat project baru dengan paket baru.
         </div>
         <div class="warning-actions">
@@ -522,6 +641,7 @@
       const UPLOAD_PRESET = "akmal_pending_9x7";
 
       const input = document.getElementById("fileInput");
+      const videoInput = document.getElementById("videoInput");
       const previewEl = document.getElementById("preview");
       const popupEl = document.getElementById("popup");
       const warningEl = document.getElementById("warningOverlay");
@@ -533,10 +653,16 @@
       const charCounterEl = document.getElementById("charCounter");
 
       let filesArray = [];
+      let selectedVideo = null;
       let openPopupAfterWarning = null;
 
       function openFile() {
         input.click();
+      }
+
+      function openVideoFile() {
+        if (filesArray.length === 0) return alert("Pilih foto dulu!");
+        videoInput.click();
       }
 
       input.addEventListener("change", function () {
@@ -546,8 +672,42 @@
           if (filesArray.length >= 20) return alert("Maksimal 20 foto!");
           filesArray.push(file);
         });
+        this.value = "";
         renderPreview();
       });
+
+      videoInput.addEventListener("change", function () {
+        const file = this.files && this.files[0];
+        if (!file) return;
+        if (!file.type.startsWith("video/")) {
+          alert("Hanya file video!");
+          this.value = "";
+          return;
+        }
+        selectedVideo = file;
+        renderVideoPreview();
+      });
+
+      function renderVideoPreview() {
+        const box = document.getElementById("videoSelected");
+        const nameEl = document.getElementById("videoName");
+        const hasFiles = filesArray.length > 0;
+
+        if (!selectedVideo || !hasFiles) {
+          box.style.display = "none";
+          nameEl.textContent = "";
+          return;
+        }
+
+        nameEl.textContent = selectedVideo.name;
+        box.style.display = "flex";
+      }
+
+      function removeVideo() {
+        selectedVideo = null;
+        videoInput.value = "";
+        renderVideoPreview();
+      }
 
       function renderPreview() {
         previewEl.innerHTML = "";
@@ -556,7 +716,13 @@
         document.getElementById("counterWrap").style.display = hasFiles ? "flex" : "none";
         document.getElementById("counterNum").textContent = filesArray.length;
         document.getElementById("divider").style.display = hasFiles ? "block" : "none";
-        document.getElementById("btnUpload").style.display = hasFiles ? "block" : "none";
+        document.getElementById("actionStack").style.display = hasFiles ? "flex" : "none";
+
+        if (!hasFiles && selectedVideo) {
+          selectedVideo = null;
+          videoInput.value = "";
+        }
+        renderVideoPreview();
 
         filesArray.forEach((file, index) => {
           const div = document.createElement("div");
@@ -641,6 +807,8 @@
         successEl.style.display = "none";
 
         filesArray = [];
+        selectedVideo = null;
+        videoInput.value = "";
         renderPreview();
         projectNameEl.value = "";
         charCounterEl.textContent = "0/15";
@@ -693,6 +861,20 @@
           });
         });
 
+        if (selectedVideo) {
+          const videoFormData = new FormData();
+          videoFormData.append("file", selectedVideo);
+          videoFormData.append("upload_preset", UPLOAD_PRESET);
+          videoFormData.append("public_id", `${cleanName}-video`);
+
+          uploadPromises.push(
+            fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`, {
+              method: "POST",
+              body: videoFormData,
+            })
+          );
+        }
+
         try {
           const results = await Promise.all(uploadPromises);
           if (!results.every((r) => r.ok)) throw new Error("Upload error");
@@ -706,6 +888,8 @@
 
       // expose inline handlers
       window.openFile = openFile;
+      window.openVideoFile = openVideoFile;
+      window.removeVideo = removeVideo;
       window.openPopup = openPopup;
       window.cancelWarning = cancelWarning;
       window.confirmWarning = confirmWarning;
