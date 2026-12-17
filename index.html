@@ -73,6 +73,50 @@
         background: linear-gradient(90deg, transparent, var(--accent), transparent);
         margin: 16px auto 0;
       }
+      .browser-warning {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        margin-bottom: 16px;
+        padding: 14px 15px;
+        border-radius: 14px;
+        border: 1px solid rgba(200, 169, 110, 0.28);
+        background: linear-gradient(160deg, rgba(200, 169, 110, 0.1), rgba(200, 169, 110, 0.03));
+      }
+      .browser-warning-icon {
+        flex: 0 0 auto;
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .browser-warning-icon img {
+        display: block;
+        width: 24px;
+        height: 24px;
+        object-fit: contain;
+      }
+      .browser-warning-title {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      .browser-warning-text {
+        margin-top: 5px;
+        font-size: 12.5px;
+        line-height: 1.6;
+        color: var(--text-dim);
+      }
+      .browser-warning-text strong {
+        color: var(--text);
+        font-weight: 500;
+      }
       .upload-box {
         border: 1px solid var(--glass-border);
         background: var(--glass);
@@ -427,6 +471,10 @@
       .btn-confirm:hover {
         border-color: rgba(200, 169, 110, 0.7);
       }
+      .btn-confirm:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
       .loading-overlay {
         position: fixed;
         inset: 0;
@@ -643,6 +691,18 @@
         <div class="header-line"></div>
       </div>
 
+      <div class="browser-warning" id="browserWarning">
+        <div class="browser-warning-icon">
+          <img src="chrome-logo.webp" alt="Google Chrome" />
+        </div>
+        <div>
+          <div class="browser-warning-title">Buka lewat browser</div>
+          <div class="browser-warning-text">
+            Jangan membuka web ini langsung dari <strong>TikTok</strong>. Gunakan <strong>Chrome</strong> atau browser sejenis agar tombol pilih foto bisa diklik.
+          </div>
+        </div>
+      </div>
+
       <div class="upload-box" onclick="openFile()">
         <div class="upload-label"><span>Klik untuk memilih</span> foto</div>
         <div class="upload-sub">Maks 20 foto · JPG, PNG, WEBP</div>
@@ -698,7 +758,7 @@
         </div>
 
         <div class="field-hint" id="fieldHint">Spasi otomatis jadi _ · maksimal 15 karakter</div>
-        <button class="btn-confirm" onclick="submitProjectName()">Mulai Upload</button>
+        <button class="btn-confirm" id="btnStartUpload" onclick="submitProjectName()">Mulai Upload</button>
       </div>
     </div>
 
@@ -750,6 +810,7 @@
     <script>
       const CLOUD_NAME = "dzbpzdqao";
       const UPLOAD_PRESET = "akmal_pending_9x7";
+      const PROJECTS_API = "https://panel-sea.vercel.app/api/projects";
 
       const input = document.getElementById("fileInput");
       const videoInput = document.getElementById("videoInput");
@@ -766,6 +827,9 @@
       let filesArray = [];
       let videosArray = [];
       let pendingAfterWarning = null;
+      let existingProjectNames = null;
+      let existingProjectsPromise = null;
+      let checkingProjectName = false;
       let videoModalUrl = null;
 
       function formatSizeMB(bytes) {
@@ -902,6 +966,8 @@
         previewEl.innerHTML = "";
 
         const hasFiles = filesArray.length > 0;
+        const browserWarning = document.getElementById("browserWarning");
+        if (browserWarning) browserWarning.style.display = hasFiles ? "none" : "flex";
         document.getElementById("counterWrap").style.display = hasFiles ? "flex" : "none";
         document.getElementById("counterNum").textContent = filesArray.length;
         document.getElementById("divider").style.display = hasFiles ? "block" : "none";
@@ -992,11 +1058,70 @@
         return true;
       }
 
-      function submitProjectName() {
+      async function fetchExistingProjectNames() {
+        if (existingProjectNames) return existingProjectNames;
+
+        if (!existingProjectsPromise) {
+          existingProjectsPromise = fetch(PROJECTS_API, { cache: "no-store" })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((json) => {
+              const names = json && json.success && Array.isArray(json.data) ? json.data : [];
+              existingProjectNames = new Set(
+                names
+                  .map((name) => String(name).trim().toLowerCase())
+                  .filter(Boolean)
+              );
+              return existingProjectNames;
+            })
+            .catch(() => new Set())
+            .finally(() => {
+              existingProjectsPromise = null;
+            });
+        }
+
+        return existingProjectsPromise;
+      }
+
+      async function isProjectNameUsed(cleanName) {
+        try {
+          const names = await fetchExistingProjectNames();
+          return names.has(String(cleanName).toLowerCase());
+        } catch (e) {
+          return false;
+        }
+      }
+
+      async function submitProjectName() {
+        if (checkingProjectName) return;
         if (!validateProjectName()) return;
-        hidePopup();
-        pendingAfterWarning = upload;
-        warningEl.classList.add("show");
+
+        const cleanName = sanitizeProjectName(projectNameEl.value.trim());
+        const startBtn = document.getElementById("btnStartUpload");
+
+        checkingProjectName = true;
+        if (startBtn) startBtn.disabled = true;
+        fieldHintEl.textContent = "Mengecek nama project...";
+        fieldHintEl.classList.remove("error");
+
+        try {
+          const used = await isProjectNameUsed(cleanName);
+
+          if (used) {
+            fieldHintEl.textContent = "Nama project ini telah digunakan";
+            fieldHintEl.classList.add("error");
+            projectNameEl.focus();
+            return;
+          }
+
+          fieldHintEl.textContent = "Spasi otomatis jadi _ · maksimal 15 karakter";
+          fieldHintEl.classList.remove("error");
+          hidePopup();
+          pendingAfterWarning = upload;
+          warningEl.classList.add("show");
+        } finally {
+          checkingProjectName = false;
+          if (startBtn) startBtn.disabled = false;
+        }
       }
 
       function cancelWarning() {
