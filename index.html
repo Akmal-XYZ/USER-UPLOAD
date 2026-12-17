@@ -698,7 +698,7 @@
         </div>
 
         <div class="field-hint" id="fieldHint">Spasi otomatis jadi _ · maksimal 15 karakter</div>
-        <button class="btn-confirm" onclick="upload()">Mulai Upload</button>
+        <button class="btn-confirm" onclick="submitProjectName()">Mulai Upload</button>
       </div>
     </div>
 
@@ -765,7 +765,7 @@
 
       let filesArray = [];
       let videosArray = [];
-      let openPopupAfterWarning = null;
+      let pendingAfterWarning = null;
       let videoModalUrl = null;
 
       function formatSizeMB(bytes) {
@@ -973,19 +973,42 @@
 
       function openPopup() {
         if (filesArray.length === 0) return alert("Pilih foto dulu!");
-        openPopupAfterWarning = showPopup;
+        showPopup();
+      }
+
+      function validateProjectName() {
+        const rawName = projectNameEl.value.trim();
+        if (!rawName) {
+          fieldHintEl.textContent = "Nama project tidak boleh kosong";
+          fieldHintEl.classList.add("error");
+          projectNameEl.focus();
+          return false;
+        }
+        if (rawName.length > 15) {
+          fieldHintEl.textContent = "Maksimal 15 karakter";
+          fieldHintEl.classList.add("error");
+          return false;
+        }
+        return true;
+      }
+
+      function submitProjectName() {
+        if (!validateProjectName()) return;
+        hidePopup();
+        pendingAfterWarning = upload;
         warningEl.classList.add("show");
       }
 
       function cancelWarning() {
         warningEl.classList.remove("show");
-        openPopupAfterWarning = null;
+        pendingAfterWarning = null;
       }
 
       function confirmWarning() {
         warningEl.classList.remove("show");
-        if (openPopupAfterWarning) openPopupAfterWarning();
-        openPopupAfterWarning = null;
+        const next = pendingAfterWarning;
+        pendingAfterWarning = null;
+        if (next) next();
       }
 
       const loadingPercentEl = document.getElementById("loadingPercent");
@@ -1133,15 +1156,8 @@
         if (uploading) return;
 
         const rawName = projectNameEl.value.trim();
-        if (!rawName) {
-          fieldHintEl.textContent = "Nama project tidak boleh kosong";
-          fieldHintEl.classList.add("error");
-          projectNameEl.focus();
-          return;
-        }
-        if (rawName.length > 15) {
-          fieldHintEl.textContent = "Maksimal 15 karakter";
-          fieldHintEl.classList.add("error");
+        if (!validateProjectName()) {
+          showPopup();
           return;
         }
 
@@ -1255,6 +1271,7 @@
       window.removeVideo = removeVideo;
       window.closeVideoModal = closeVideoModal;
       window.openPopup = openPopup;
+      window.submitProjectName = submitProjectName;
       window.cancelWarning = cancelWarning;
       window.confirmWarning = confirmWarning;
       window.cancelUpload = cancelUpload;
