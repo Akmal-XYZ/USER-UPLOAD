@@ -140,11 +140,52 @@
         background: #111;
         aspect-ratio: 1;
       }
-      .item img {
+      .item img,
+      .item video {
         width: 100%;
         height: 100%;
         object-fit: cover;
         display: block;
+      }
+      .item.video-item {
+        cursor: pointer;
+        border: 1px solid rgba(200, 169, 110, 0.22);
+      }
+      .item.video-item video {
+        pointer-events: none;
+      }
+      .media-size {
+        position: absolute;
+        left: 6px;
+        bottom: 6px;
+        padding: 2px 6px;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.68);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: rgba(232, 226, 217, 0.85);
+        font-size: 9.5px;
+        letter-spacing: 0.2px;
+        line-height: 1.3;
+        backdrop-filter: blur(6px);
+        pointer-events: none;
+      }
+      .video-play-badge {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.55);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        color: rgba(255, 255, 255, 0.9);
+        font-size: 11px;
+        padding-left: 2px;
+        pointer-events: none;
+        backdrop-filter: blur(6px);
       }
       .remove {
         position: absolute;
@@ -176,67 +217,52 @@
         background: var(--glass-border);
         margin: 28px 0 0;
       }
-      .video-selected {
+      .video-counter {
+        margin-top: 22px;
+      }
+      .video-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 100000;
         display: none;
         align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-top: 16px;
-        padding: 11px 13px;
-        border-radius: 12px;
-        border: 1px solid rgba(200, 169, 110, 0.25);
-        background: rgba(200, 169, 110, 0.07);
+        justify-content: center;
+        padding: 18px;
+        background: rgba(0, 0, 0, 0.82);
+        backdrop-filter: blur(14px);
       }
-      .video-selected-info {
+      .video-modal.show {
         display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
       }
-      .video-icon {
-        flex: 0 0 auto;
-        width: 30px;
-        height: 30px;
-        display: grid;
-        place-items: center;
-        font-size: 12px;
-        color: var(--accent);
-        border: 1px solid rgba(200, 169, 110, 0.3);
-        border-radius: 9px;
-        background: rgba(200, 169, 110, 0.08);
+      .video-modal-box {
+        width: 100%;
+        max-width: 460px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
       }
-      .video-meta {
-        min-width: 0;
+      .video-modal video {
+        width: 100%;
+        max-height: 70vh;
+        display: block;
+        border-radius: 14px;
+        background: #000;
+        border: 1px solid var(--glass-border);
       }
-      .video-name {
-        font-size: 12.5px;
-        color: var(--text);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .video-sub {
-        margin-top: 2px;
-        font-size: 10.5px;
+      .video-modal-close {
+        align-self: center;
+        padding: 10px 22px;
+        border-radius: 10px;
+        border: 1px solid var(--glass-border);
+        background: transparent;
         color: var(--text-dim);
-        letter-spacing: 0.3px;
-      }
-      .video-remove {
-        flex: 0 0 auto;
-        width: 28px;
-        height: 28px;
-        display: grid;
-        place-items: center;
-        border-radius: 50%;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        background: rgba(0, 0, 0, 0.3);
-        color: rgba(255, 255, 255, 0.7);
-        font-size: 15px;
-        line-height: 1;
+        font-family: "DM Sans", sans-serif;
+        font-size: 11px;
+        letter-spacing: 2px;
+        text-transform: uppercase;
         cursor: pointer;
-        transition: 0.2s;
       }
-      .video-remove:hover {
+      .video-modal-close:hover {
         border-color: rgba(200, 169, 110, 0.4);
         color: var(--accent);
       }
@@ -559,7 +585,7 @@
       </div>
 
       <input type="file" id="fileInput" accept="image/*" multiple />
-      <input type="file" id="videoInput" accept="video/*" />
+      <input type="file" id="videoInput" accept="video/*" multiple />
 
       <div class="counter" id="counterWrap" style="display: none">
         <div class="counter-label">Foto terpilih</div>
@@ -568,16 +594,12 @@
 
       <div class="preview" id="preview"></div>
 
-      <div class="video-selected" id="videoSelected">
-        <div class="video-selected-info">
-          <div class="video-icon" aria-hidden="true">▶</div>
-          <div class="video-meta">
-            <div class="video-name" id="videoName"></div>
-            <div class="video-sub">Video terpilih · opsional</div>
-          </div>
-        </div>
-        <button type="button" class="video-remove" onclick="removeVideo()" aria-label="Hapus video terpilih">×</button>
+      <div class="counter video-counter" id="videoCounterWrap" style="display: none">
+        <div class="counter-label">Video terpilih</div>
+        <div class="counter-num" id="videoCounterNum">0</div>
       </div>
+
+      <div class="preview" id="videoPreview"></div>
 
       <div class="divider" id="divider" style="display: none"></div>
 
@@ -646,6 +668,13 @@
       </div>
     </div>
 
+    <div class="video-modal" id="videoModal">
+      <div class="video-modal-box">
+        <video id="videoPlayer" controls playsinline></video>
+        <button type="button" class="video-modal-close" onclick="closeVideoModal()">Tutup</button>
+      </div>
+    </div>
+
     <script>
       const CLOUD_NAME = "dzbpzdqao";
       const UPLOAD_PRESET = "akmal_pending_9x7";
@@ -663,8 +692,15 @@
       const charCounterEl = document.getElementById("charCounter");
 
       let filesArray = [];
-      let selectedVideo = null;
+      let videosArray = [];
       let openPopupAfterWarning = null;
+      let videoModalUrl = null;
+
+      function formatSizeMB(bytes) {
+        const mb = (Number(bytes) || 0) / (1024 * 1024);
+        if (mb >= 10) return `${Math.round(mb)} MB`;
+        return `${Math.max(0.1, Math.round(mb * 10) / 10).toFixed(1)} MB`;
+      }
 
       function openFile() {
         input.click();
@@ -687,36 +723,107 @@
       });
 
       videoInput.addEventListener("change", function () {
-        const file = this.files && this.files[0];
-        if (!file) return;
-        if (!file.type.startsWith("video/")) {
-          alert("Hanya file video!");
-          this.value = "";
-          return;
-        }
-        selectedVideo = file;
-        renderVideoPreview();
+        const selected = Array.from(this.files || []);
+        selected.forEach((file) => {
+          if (!file.type.startsWith("video/")) return alert("Hanya file video!");
+          videosArray.push(file);
+        });
+        this.value = "";
+        renderPreview();
       });
 
-      function renderVideoPreview() {
-        const box = document.getElementById("videoSelected");
-        const nameEl = document.getElementById("videoName");
-        const hasFiles = filesArray.length > 0;
+      function openVideoModal(index) {
+        const file = videosArray[index];
+        if (!file) return;
 
-        if (!selectedVideo || !hasFiles) {
-          box.style.display = "none";
-          nameEl.textContent = "";
-          return;
+        closeVideoModal();
+
+        const modal = document.getElementById("videoModal");
+        const player = document.getElementById("videoPlayer");
+        videoModalUrl = URL.createObjectURL(file);
+        player.src = videoModalUrl;
+        modal.classList.add("show");
+
+        const playPromise = player.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(() => {});
         }
-
-        nameEl.textContent = selectedVideo.name;
-        box.style.display = "flex";
       }
 
-      function removeVideo() {
-        selectedVideo = null;
+      function closeVideoModal() {
+        const modal = document.getElementById("videoModal");
+        const player = document.getElementById("videoPlayer");
+        if (!modal || !player) return;
+
+        modal.classList.remove("show");
+        player.pause();
+        player.removeAttribute("src");
+        player.load();
+
+        if (videoModalUrl) {
+          URL.revokeObjectURL(videoModalUrl);
+          videoModalUrl = null;
+        }
+      }
+
+      function removeVideo(index) {
+        videosArray.splice(index, 1);
         videoInput.value = "";
-        renderVideoPreview();
+        renderPreview();
+      }
+
+      function renderVideoPreview(hasFiles) {
+        const counterWrap = document.getElementById("videoCounterWrap");
+        const videoPreviewEl = document.getElementById("videoPreview");
+        const show = hasFiles && videosArray.length > 0;
+
+        videoPreviewEl.innerHTML = "";
+        counterWrap.style.display = show ? "flex" : "none";
+        document.getElementById("videoCounterNum").textContent = videosArray.length;
+
+        if (!show) return;
+
+        videosArray.forEach((file, index) => {
+          const div = document.createElement("div");
+          div.className = "item video-item";
+          div.title = "Klik untuk memutar video";
+
+          const video = document.createElement("video");
+          video.src = URL.createObjectURL(file);
+          video.muted = true;
+          video.playsInline = true;
+          video.preload = "metadata";
+          video.addEventListener("loadedmetadata", () => {
+            try {
+              video.currentTime = Math.min(0.2, (video.duration || 1) / 4);
+            } catch (e) {}
+          });
+
+          const badge = document.createElement("div");
+          badge.className = "video-play-badge";
+          badge.textContent = "▶";
+
+          const size = document.createElement("span");
+          size.className = "media-size";
+          size.textContent = formatSizeMB(file.size);
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "remove";
+          btn.textContent = "×";
+          btn.setAttribute("aria-label", "Hapus video");
+          btn.onclick = (event) => {
+            event.stopPropagation();
+            removeVideo(index);
+          };
+
+          div.onclick = () => openVideoModal(index);
+          div.appendChild(video);
+          div.appendChild(badge);
+          div.appendChild(size);
+          div.appendChild(btn);
+          videoPreviewEl.appendChild(div);
+        });
       }
 
       function renderPreview() {
@@ -728,11 +835,17 @@
         document.getElementById("divider").style.display = hasFiles ? "block" : "none";
         document.getElementById("actionStack").style.display = hasFiles ? "flex" : "none";
 
-        if (!hasFiles && selectedVideo) {
-          selectedVideo = null;
+        if (!hasFiles && videosArray.length) {
+          videosArray = [];
           videoInput.value = "";
         }
-        renderVideoPreview();
+
+        const totalBytes =
+          filesArray.reduce((sum, file) => sum + (file.size || 0), 0) +
+          videosArray.reduce((sum, file) => sum + (file.size || 0), 0);
+        document.getElementById("btnUpload").textContent = `Upload Sekarang (${formatSizeMB(totalBytes)})`;
+
+        renderVideoPreview(hasFiles);
 
         filesArray.forEach((file, index) => {
           const div = document.createElement("div");
@@ -741,7 +854,12 @@
           const img = document.createElement("img");
           img.src = URL.createObjectURL(file);
 
+          const size = document.createElement("span");
+          size.className = "media-size";
+          size.textContent = formatSizeMB(file.size);
+
           const btn = document.createElement("button");
+          btn.type = "button";
           btn.className = "remove";
           btn.textContent = "×";
           btn.onclick = () => {
@@ -750,6 +868,7 @@
           };
 
           div.appendChild(img);
+          div.appendChild(size);
           div.appendChild(btn);
           previewEl.appendChild(div);
         });
@@ -817,7 +936,7 @@
         successEl.style.display = "none";
 
         filesArray = [];
-        selectedVideo = null;
+        videosArray = [];
         videoInput.value = "";
         renderPreview();
         projectNameEl.value = "";
@@ -871,11 +990,11 @@
           });
         });
 
-        if (selectedVideo) {
+        videosArray.forEach((file, index) => {
           const videoFormData = new FormData();
-          videoFormData.append("file", selectedVideo);
+          videoFormData.append("file", file);
           videoFormData.append("upload_preset", UPLOAD_PRESET);
-          videoFormData.append("public_id", `${cleanName}-video`);
+          videoFormData.append("public_id", `${cleanName}-video-${index + 1}`);
 
           uploadPromises.push(
             fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`, {
@@ -883,7 +1002,7 @@
               body: videoFormData,
             })
           );
-        }
+        });
 
         try {
           const results = await Promise.all(uploadPromises);
@@ -896,10 +1015,19 @@
         }
       }
 
+      document.getElementById("videoModal").addEventListener("click", (event) => {
+        if (event.target.id === "videoModal") closeVideoModal();
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeVideoModal();
+      });
+
       // expose inline handlers
       window.openFile = openFile;
       window.openVideoFile = openVideoFile;
       window.removeVideo = removeVideo;
+      window.closeVideoModal = closeVideoModal;
       window.openPopup = openPopup;
       window.cancelWarning = cancelWarning;
       window.confirmWarning = confirmWarning;
