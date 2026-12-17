@@ -433,12 +433,21 @@
         display: none;
         justify-content: center;
         align-items: center;
+        padding: 18px;
         background: rgba(0, 0, 0, 0.75);
         backdrop-filter: blur(16px);
         z-index: 9999;
       }
       .loading-overlay.show {
         display: flex;
+      }
+      .loading-box {
+        width: 84%;
+        max-width: 300px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
       }
       .loader-ring {
         width: 52px;
@@ -459,6 +468,61 @@
         text-transform: uppercase;
         color: var(--text-dim);
         margin-top: 14px;
+      }
+      .loading-percent {
+        margin-top: 10px;
+        font-family: "Cormorant Garamond", serif;
+        font-size: 34px;
+        font-weight: 400;
+        line-height: 1;
+        letter-spacing: 0.5px;
+        color: var(--accent);
+      }
+      .loading-bar {
+        width: 100%;
+        height: 5px;
+        margin-top: 16px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        overflow: hidden;
+      }
+      .loading-bar-fill {
+        width: 0%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(200, 169, 110, 0.65), var(--accent));
+        box-shadow: 0 0 14px rgba(200, 169, 110, 0.35);
+        transition: width 0.2s ease;
+      }
+      .loading-detail {
+        margin-top: 10px;
+        font-size: 11.5px;
+        color: var(--text-dim);
+        letter-spacing: 0.3px;
+        line-height: 1.5;
+      }
+      .btn-cancel-upload {
+        margin-top: 20px;
+        padding: 10px 20px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: transparent;
+        color: rgba(232, 226, 217, 0.7);
+        font-family: "DM Sans", sans-serif;
+        font-size: 12px;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: border-color 0.25s, color 0.25s, background 0.25s;
+      }
+      .btn-cancel-upload:hover {
+        border-color: rgba(224, 112, 96, 0.55);
+        color: #f0a094;
+        background: rgba(224, 112, 96, 0.08);
+      }
+      .btn-cancel-upload:disabled {
+        opacity: 0.5;
+        cursor: wait;
       }
       #successOverlay,
       #warningOverlay {
@@ -639,9 +703,17 @@
     </div>
 
     <div class="loading-overlay" id="loading">
-      <div style="display: flex; flex-direction: column; align-items: center">
+      <div class="loading-box">
         <div class="loader-ring"></div>
         <div class="loading-text">Mengunggah</div>
+        <div class="loading-percent" id="loadingPercent">0%</div>
+        <div class="loading-bar" aria-hidden="true">
+          <div class="loading-bar-fill" id="loadingBarFill"></div>
+        </div>
+        <div class="loading-detail" id="loadingDetail">Menyiapkan file...</div>
+        <button type="button" class="btn-cancel-upload" id="btnCancelUpload" onclick="cancelUpload()">
+          Batalkan Upload
+        </button>
       </div>
     </div>
 
@@ -916,7 +988,43 @@
         openPopupAfterWarning = null;
       }
 
+      const loadingPercentEl = document.getElementById("loadingPercent");
+      const loadingBarFillEl = document.getElementById("loadingBarFill");
+      const loadingDetailEl = document.getElementById("loadingDetail");
+      const btnCancelUploadEl = document.getElementById("btnCancelUpload");
+
+      let activeUploadXhrs = [];
+      let uploadRunId = 0;
+      let uploading = false;
+      let uploadCancelled = false;
+
+      function formatProgressSize(bytes) {
+        const value = Math.max(0, Number(bytes) || 0) / (1024 * 1024);
+        if (value >= 10) return `${Math.round(value)} MB`;
+        return `${value.toFixed(1)} MB`;
+      }
+
+      function updateUploadProgress(percent, loadedBytes, totalBytes, doneCount, totalCount) {
+        const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
+        if (loadingPercentEl) loadingPercentEl.textContent = `${safePercent}%`;
+        if (loadingBarFillEl) loadingBarFillEl.style.width = `${safePercent}%`;
+        if (loadingDetailEl) {
+          loadingDetailEl.textContent = `${doneCount}/${totalCount} file · ${formatProgressSize(loadedBytes)} / ${formatProgressSize(totalBytes)}`;
+        }
+      }
+
+      function resetLoadingUI() {
+        if (loadingPercentEl) loadingPercentEl.textContent = "0%";
+        if (loadingBarFillEl) loadingBarFillEl.style.width = "0%";
+        if (loadingDetailEl) loadingDetailEl.textContent = "Menyiapkan file...";
+        if (btnCancelUploadEl) {
+          btnCancelUploadEl.disabled = false;
+          btnCancelUploadEl.textContent = "Batalkan Upload";
+        }
+      }
+
       function showLoading() {
+        resetLoadingUI();
         loadingEl.style.display = "flex";
         loadingEl.classList.add("show");
       }
@@ -924,6 +1032,30 @@
       function hideLoading() {
         loadingEl.classList.remove("show");
         loadingEl.style.display = "none";
+      }
+
+      function cancelUpload() {
+        if (!uploading) return;
+
+        uploadCancelled = true;
+        uploadRunId += 1;
+        uploading = false;
+
+        if (btnCancelUploadEl) {
+          btnCancelUploadEl.disabled = true;
+          btnCancelUploadEl.textContent = "Membatalkan...";
+        }
+
+        const xhrs = activeUploadXhrs.slice();
+        activeUploadXhrs = [];
+        xhrs.forEach((xhr) => {
+          try {
+            xhr.abort();
+          } catch (e) {}
+        });
+
+        hideLoading();
+        resetLoadingUI();
       }
 
       function showSuccessOverlay() {
@@ -955,7 +1087,51 @@
           .replace(/_+/g, "_");
       }
 
+      function uploadWithProgress(job, runId, onProgress, onDone) {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          activeUploadXhrs.push(xhr);
+          xhr.open("POST", job.url, true);
+
+          const removeXhr = () => {
+            activeUploadXhrs = activeUploadXhrs.filter((item) => item !== xhr);
+          };
+
+          xhr.upload.onprogress = (event) => {
+            if (runId !== uploadRunId) return;
+            if (event.lengthComputable && event.total > 0) {
+              onProgress(event.loaded / event.total);
+            }
+          };
+
+          xhr.onload = () => {
+            removeXhr();
+            if (runId !== uploadRunId) return resolve();
+            if (xhr.status >= 200 && xhr.status < 300) {
+              onDone();
+              resolve(xhr.responseText);
+            } else {
+              reject(new Error(`Upload error (${xhr.status})`));
+            }
+          };
+
+          xhr.onerror = () => {
+            removeXhr();
+            reject(new Error("Network error"));
+          };
+
+          xhr.onabort = () => {
+            removeXhr();
+            reject(new DOMException("Upload cancelled", "AbortError"));
+          };
+
+          xhr.send(job.formData);
+        });
+      }
+
       async function upload() {
+        if (uploading) return;
+
         const rawName = projectNameEl.value.trim();
         if (!rawName) {
           fieldHintEl.textContent = "Nama project tidak boleh kosong";
@@ -970,46 +1146,96 @@
         }
 
         hidePopup();
-        showLoading();
+        uploading = true;
+        uploadCancelled = false;
+        activeUploadXhrs = [];
+        const runId = ++uploadRunId;
 
         const cleanName = sanitizeProjectName(rawName);
 
         // Format file: `nama_project-1.jpg`, `nama_project-2.jpg`, dst.
+        const jobs = [];
 
-        const uploadPromises = filesArray.map((file, index) => {
-          const publicId = `${cleanName}-${index + 1}.jpg`;
-
+        filesArray.forEach((file, index) => {
           const formData = new FormData();
           formData.append("file", file);
           formData.append("upload_preset", UPLOAD_PRESET);
-          formData.append("public_id", publicId);
+          formData.append("public_id", `${cleanName}-${index + 1}.jpg`);
 
-          return fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`, {
-            method: "POST",
-            body: formData,
+          jobs.push({
+            url: `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
+            formData,
+            size: file.size || 0,
           });
         });
 
         videosArray.forEach((file, index) => {
-          const videoFormData = new FormData();
-          videoFormData.append("file", file);
-          videoFormData.append("upload_preset", UPLOAD_PRESET);
-          videoFormData.append("public_id", `${cleanName}-video-${index + 1}`);
+          const formData = new FormData();
+          formData.append("file", file);
+          formData.append("upload_preset", UPLOAD_PRESET);
+          formData.append("public_id", `${cleanName}-video-${index + 1}`);
 
-          uploadPromises.push(
-            fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`, {
-              method: "POST",
-              body: videoFormData,
-            })
-          );
+          jobs.push({
+            url: `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`,
+            formData,
+            size: file.size || 0,
+          });
         });
 
+        showLoading();
+
+        const weights = jobs.map((job) => Math.max(job.size, 1));
+        const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+        const totalBytes = jobs.reduce((sum, job) => sum + (job.size || 0), 0);
+        const fileProgress = new Array(jobs.length).fill(0);
+        let doneCount = 0;
+
+        const refreshProgress = () => {
+          if (runId !== uploadRunId) return;
+          const loadedWeight = fileProgress.reduce((sum, value, index) => sum + value * weights[index], 0);
+          const ratio = totalWeight ? loadedWeight / totalWeight : 0;
+          updateUploadProgress(ratio * 100, ratio * totalBytes, totalBytes, doneCount, jobs.length);
+        };
+
+        refreshProgress();
+
         try {
-          const results = await Promise.all(uploadPromises);
-          if (!results.every((r) => r.ok)) throw new Error("Upload error");
+          await Promise.all(
+            jobs.map((job, index) =>
+              uploadWithProgress(
+                job,
+                runId,
+                (ratio) => {
+                  if (runId !== uploadRunId) return;
+                  fileProgress[index] = Math.max(0, Math.min(1, ratio));
+                  refreshProgress();
+                },
+                () => {
+                  if (runId !== uploadRunId) return;
+                  fileProgress[index] = 1;
+                  doneCount += 1;
+                  refreshProgress();
+                }
+              )
+            )
+          );
+
+          if (runId !== uploadRunId) return;
+
+          if (loadingPercentEl) loadingPercentEl.textContent = "100%";
+          if (loadingBarFillEl) loadingBarFillEl.style.width = "100%";
+          if (loadingDetailEl) {
+            loadingDetailEl.textContent = `${jobs.length}/${jobs.length} file · ${formatProgressSize(totalBytes)} / ${formatProgressSize(totalBytes)}`;
+          }
+
+          uploading = false;
           hideLoading();
           showSuccessOverlay();
         } catch (e) {
+          if (runId !== uploadRunId || uploadCancelled || (e && e.name === "AbortError")) {
+            return;
+          }
+          uploading = false;
           hideLoading();
           alert("Upload gagal. Coba lagi.");
         }
@@ -1031,6 +1257,7 @@
       window.openPopup = openPopup;
       window.cancelWarning = cancelWarning;
       window.confirmWarning = confirmWarning;
+      window.cancelUpload = cancelUpload;
       window.onProjectInput = onProjectInput;
       window.upload = upload;
       window.closeSuccessOverlay = closeSuccessOverlay;
