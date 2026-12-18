@@ -117,6 +117,34 @@
         color: var(--text);
         font-weight: 500;
       }
+      .browser-warning.shake {
+        animation: warningShake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+      }
+      @keyframes warningShake {
+        0%, 100% {
+          transform: translateX(0);
+        }
+        15% {
+          transform: translateX(-6px);
+        }
+        30% {
+          transform: translateX(5px);
+        }
+        45% {
+          transform: translateX(-4px);
+        }
+        60% {
+          transform: translateX(3px);
+        }
+        75% {
+          transform: translateX(-2px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .browser-warning.shake {
+          animation: none;
+        }
+      }
       .upload-box {
         border: 1px solid var(--glass-border);
         background: var(--glass);
@@ -814,6 +842,13 @@
 
       const input = document.getElementById("fileInput");
       const videoInput = document.getElementById("videoInput");
+      const browserWarningEl = document.getElementById("browserWarning");
+
+      if (browserWarningEl) {
+        browserWarningEl.addEventListener("animationend", () => {
+          browserWarningEl.classList.remove("shake");
+        });
+      }
       const previewEl = document.getElementById("preview");
       const popupEl = document.getElementById("popup");
       const warningEl = document.getElementById("warningOverlay");
@@ -838,7 +873,17 @@
         return `${Math.max(0.1, Math.round(mb * 10) / 10).toFixed(1)} MB`;
       }
 
+      function shakeBrowserWarning() {
+        const warning = document.getElementById("browserWarning");
+        if (!warning) return;
+
+        warning.classList.remove("shake");
+        void warning.offsetWidth;
+        warning.classList.add("shake");
+      }
+
       function openFile() {
+        if (filesArray.length === 0) shakeBrowserWarning();
         input.click();
       }
 
