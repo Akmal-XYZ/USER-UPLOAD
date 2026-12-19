@@ -839,10 +839,37 @@
       const CLOUD_NAME = "dzbpzdqao";
       const UPLOAD_PRESET = "akmal_pending_9x7";
       const PROJECTS_API = "https://panel-sea.vercel.app/api/projects";
+      const UPLOAD_CONCURRENCY = 2;
+      const UPLOAD_MAX_ATTEMPTS = 3;
+      const UPLOAD_TIMEOUT_MS = 300000;
 
       const input = document.getElementById("fileInput");
       const videoInput = document.getElementById("videoInput");
       const browserWarningEl = document.getElementById("browserWarning");
+
+      function isInAppBrowser() {
+        const ua = navigator.userAgent || "";
+        return /BytedanceWebview|TikTok|musical_ly|aweme|FBAN|FBAV|FB_IAB|Instagram|Line\//i.test(ua);
+      }
+
+      function describeUploadError(err) {
+        if (isInAppBrowser()) {
+          return "Upload gagal karena halaman ini dibuka dari browser di dalam aplikasi (TikTok/Instagram). Buka di Chrome dulu, lalu upload lagi.";
+        }
+        const msg = err && err.message ? err.message : "";
+        const statusMatch = msg.match(/\((\d{3})\)/);
+        if (statusMatch) return `Upload gagal (kode ${statusMatch[1]}). Coba lagi.`;
+        if (/timeout/i.test(msg)) return "Upload gagal: koneksi terlalu lambat / timeout. Cek sinyal lalu coba lagi.";
+        if (/Network error/i.test(msg)) return "Upload gagal: koneksi terputus di tengah upload. Cek sinyal lalu coba lagi.";
+        return "Upload gagal. Coba lagi.";
+      }
+
+      if (browserWarningEl && isInAppBrowser()) {
+        const warningTextEl = browserWarningEl.querySelector(".browser-warning-text");
+        if (warningTextEl) {
+          warningTextEl.innerHTML = 'Upload <strong>tidak bisa</strong> dari browser di dalam aplikasi. Buka dulu di <strong>Chrome</strong> (menu ⋮ → Buka di browser), baru upload.';
+        }
+      }
 
       if (browserWarningEl) {
         browserWarningEl.addEventListener("animationend", () => {
@@ -1285,6 +1312,7 @@
           const xhr = new XMLHttpRequest();
           activeUploadXhrs.push(xhr);
           xhr.open("POST", job.url, true);
+          xhr.timeout = UPLOAD_TIMEOUT_MS;
 
           const removeXhr = () => {
             activeUploadXhrs = activeUploadXhrs.filter((item) => item !== xhr);
@@ -1313,6 +1341,11 @@
             reject(new Error("Network error"));
           };
 
+          xhr.ontimeout = () => {
+            removeXhr();
+            reject(new Error("Network timeout"));
+          };
+
           xhr.onabort = () => {
             removeXhr();
             reject(new DOMException("Upload cancelled", "AbortError"));
@@ -1322,8 +1355,47 @@
         });
       }
 
+      async function uploadJobWithRetry(job, runId, onProgress, onDone, onRetryStart) {
+        let lastError = null;
+        for (let attempt = 1; attempt <= UPLOAD_MAX_ATTEMPTS; attempt++) {
+          if (runId !== uploadRunId) throw new DOMException("Upload cancelled", "AbortError");
+          try {
+            return await uploadWithProgress(job, runId, onProgress, onDone);
+          } catch (e) {
+            if (runId !== uploadRunId || (e && e.name === "AbortError")) throw e;
+            lastError = e;
+            if (attempt >= UPLOAD_MAX_ATTEMPTS) break;
+            if (onRetryStart) onRetryStart();
+            await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+            if (runId !== uploadRunId) throw new DOMException("Upload cancelled", "AbortError");
+          }
+        }
+        throw lastError;
+      }
+
+      async function runUploadPool(jobs, startJob) {
+        let nextIndex = 0;
+        const worker = async () => {
+          while (true) {
+            const index = nextIndex++;
+            if (index >= jobs.length) return;
+            await startJob(jobs[index], index);
+          }
+        };
+        const workers = [];
+        for (let i = 0; i < Math.min(UPLOAD_CONCURRENCY, jobs.length); i++) {
+          workers.push(worker());
+        }
+        await Promise.all(workers);
+      }
+
       async function upload() {
         if (uploading) return;
+
+        if (isInAppBrowser()) {
+          alert("Upload tidak bisa dilakukan dari browser di dalam aplikasi (TikTok/Instagram). Buka halaman ini di Chrome dulu (menu ⋮ → Buka di browser), lalu upload lagi.");
+          return;
+        }
 
         const rawName = projectNameEl.value.trim();
         if (!validateProjectName()) {
@@ -1386,23 +1458,27 @@
         refreshProgress();
 
         try {
-          await Promise.all(
-            jobs.map((job, index) =>
-              uploadWithProgress(
-                job,
-                runId,
-                (ratio) => {
-                  if (runId !== uploadRunId) return;
-                  fileProgress[index] = Math.max(0, Math.min(1, ratio));
-                  refreshProgress();
-                },
-                () => {
-                  if (runId !== uploadRunId) return;
-                  fileProgress[index] = 1;
-                  doneCount += 1;
-                  refreshProgress();
-                }
-              )
+          await runUploadPool(jobs, (job, index) =>
+            uploadJobWithRetry(
+              job,
+              runId,
+              (ratio) => {
+                if (runId !== uploadRunId) return;
+                fileProgress[index] = Math.max(0, Math.min(1, ratio));
+                refreshProgress();
+              },
+              () => {
+                if (runId !== uploadRunId) return;
+                fileProgress[index] = 1;
+                doneCount += 1;
+                refreshProgress();
+              },
+              () => {
+                // Mulai ulang progress file ini saat retry.
+                if (runId !== uploadRunId) return;
+                fileProgress[index] = 0;
+                refreshProgress();
+              }
             )
           );
 
@@ -1423,7 +1499,7 @@
           }
           uploading = false;
           hideLoading();
-          alert("Upload gagal. Coba lagi.");
+          alert(describeUploadError(e));
         }
       }
 
