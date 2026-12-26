@@ -924,13 +924,17 @@
         return json || {};
       }
 
-      async function rollbackProject(folder, token) {
+      async function rollbackProject(folder, token, expectedFiles) {
         for (let attempt = 1; attempt <= PROJECT_ROLLBACK_ATTEMPTS; attempt++) {
           try {
             const res = await fetch(PROJECT_ROLLBACK_API, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ folder, token }),
+              body: JSON.stringify({
+                folder,
+                token,
+                expectedFiles: Array.isArray(expectedFiles) ? expectedFiles : [],
+              }),
             });
 
             let json = null;
@@ -954,14 +958,14 @@
         return false;
       }
 
-      async function commitProject(folder, token, expectedPublicIds) {
+      async function commitProject(folder, token, expectedFiles) {
         let lastError = null;
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
             return await requestProjectApi(PROJECT_COMMIT_API, {
               folder,
               token,
-              expectedPublicIds,
+              expectedFiles,
             });
           } catch (e) {
             lastError = e;
@@ -1404,7 +1408,7 @@
         resetLoadingUI();
 
         if (session && !session.finalized) {
-          rollbackProject(session.folder, session.token).then((ok) => {
+          rollbackProject(session.folder, session.token, session.files).then((ok) => {
             if (!ok) {
               alert("Upload dibatalkan, tapi pembersihan sisa file belum selesai. Project tetap disembunyikan dan namanya bisa dipakai lagi; upload ulang dengan nama yang sama akan membersihkan sisanya.");
             }
@@ -1611,6 +1615,7 @@
           runId,
           committing: false,
           finalized: false,
+          files: [],
         };
         activeProjectSession = session;
 
@@ -1629,6 +1634,7 @@
             formData,
             size: file.size || 0,
             publicId,
+            type: "image",
           });
         });
 
@@ -1644,8 +1650,14 @@
             formData,
             size: file.size || 0,
             publicId,
+            type: "video",
           });
         });
+
+        session.files = jobs.map((job) => ({
+          public_id: job.publicId,
+          resource_type: job.type,
+        }));
 
         showLoading();
 
@@ -1702,7 +1714,7 @@
           if (btnCancelUploadEl) btnCancelUploadEl.disabled = true;
           if (loadingDetailEl) loadingDetailEl.textContent = "Menyimpan project...";
 
-          await commitProject(cleanName, begin.token, jobs.map((job) => job.publicId));
+          await commitProject(cleanName, begin.token, session.files);
 
           if (runId !== uploadRunId) return;
 
@@ -1731,7 +1743,7 @@
 
           uploading = false;
           if (loadingDetailEl) loadingDetailEl.textContent = "Membersihkan sisa upload...";
-          const cleanupOk = await rollbackProject(cleanName, begin.token);
+          const cleanupOk = await rollbackProject(cleanName, begin.token, session.files);
           if (activeProjectSession === session) activeProjectSession = null;
           hideLoading();
 
