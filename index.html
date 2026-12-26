@@ -857,11 +857,27 @@
           return "Upload gagal karena halaman ini dibuka dari browser di dalam aplikasi (TikTok/Instagram). Buka di Chrome dulu, lalu upload lagi.";
         }
         const msg = err && err.message ? err.message : "";
+
+        if (/too large|file size|too big|too long|duration|exceed|maximum|max size/i.test(msg)) {
+          return "Upload gagal: video terlalu panjang atau ukuran file terlalu besar (melebihi batas). Pendekkan video / perkecil file, lalu upload lagi.";
+        }
+
         const statusMatch = msg.match(/\((\d{3})\)/);
-        if (statusMatch) return `Upload gagal (kode ${statusMatch[1]}). Coba lagi.`;
-        if (/timeout/i.test(msg)) return "Upload gagal: koneksi terlalu lambat / timeout. Cek sinyal lalu coba lagi.";
-        if (/Network error/i.test(msg)) return "Upload gagal: koneksi terputus di tengah upload. Cek sinyal lalu coba lagi.";
-        return "Upload gagal. Coba lagi.";
+        if (statusMatch) {
+          const code = statusMatch[1];
+          if (code === "413") {
+            return "Upload gagal (kode 413): ukuran file terlalu besar / video terlalu panjang. Perkecil atau pendekkan file, lalu upload lagi.";
+          }
+          return `Upload gagal (kode ${code}). Video terlalu panjang atau file terlalu besar juga bisa membuat upload gagal / overload. Coba lagi.`;
+        }
+
+        if (/timeout/i.test(msg)) {
+          return "Upload gagal: koneksi terlalu lambat / timeout. Video terlalu panjang atau file terlalu besar juga bisa membuat upload overload. Pendekkan/perkecil file, cek sinyal, lalu coba lagi.";
+        }
+        if (/Network error/i.test(msg)) {
+          return "Upload gagal: koneksi terputus di tengah upload. Video terlalu panjang atau file terlalu besar juga bisa membuat upload gagal / overload. Pendekkan/perkecil file, cek sinyal, lalu coba lagi.";
+        }
+        return "Upload gagal. Biasanya karena video terlalu panjang atau file terlalu besar (upload overload). Pendekkan/perkecil file, cek sinyal, lalu coba lagi.";
       }
 
       if (browserWarningEl && isInAppBrowser()) {
@@ -1332,7 +1348,16 @@
               onDone();
               resolve(xhr.responseText);
             } else {
-              reject(new Error(`Upload error (${xhr.status})`));
+              let detail = "";
+              try {
+                const data = JSON.parse(xhr.responseText || "{}");
+                if (data && data.error && data.error.message) {
+                  detail = `: ${data.error.message}`;
+                }
+              } catch (e) {
+                // respons bukan JSON, pakai kode status saja
+              }
+              reject(new Error(`Upload error (${xhr.status})${detail}`));
             }
           };
 
