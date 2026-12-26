@@ -839,6 +839,10 @@
       const CLOUD_NAME = "dzbpzdqao";
       const UPLOAD_PRESET = "akmal_pending_9x7";
       const PROJECTS_API = "https://panel-sea.vercel.app/api/projects";
+      const PROJECT_BEGIN_API = "https://panel-sea.vercel.app/api/projects/begin";
+      const PROJECT_COMMIT_API = "https://panel-sea.vercel.app/api/projects/commit";
+      const PROJECT_ROLLBACK_API = "https://panel-sea.vercel.app/api/projects/rollback";
+      const PROJECT_ROLLBACK_ATTEMPTS = 3;
       const UPLOAD_CONCURRENCY = 2;
       const UPLOAD_MAX_ATTEMPTS = 3;
       const UPLOAD_TIMEOUT_MS = 300000;
@@ -857,6 +861,10 @@
           return "Upload gagal karena halaman ini dibuka dari browser di dalam aplikasi (TikTok/Instagram). Buka di Chrome dulu, lalu upload lagi.";
         }
         const msg = err && err.message ? err.message : "";
+
+        if (err && err.code === "UPLOAD_INCOMPLETE") {
+          return "Upload gagal: tidak semua file berhasil terkirim ke server, jadi project dibatalkan.";
+        }
 
         if (/too large|file size|too big|too long|duration|exceed|maximum|max size/i.test(msg)) {
           return "Upload gagal: video terlalu panjang atau ukuran file terlalu besar (melebihi batas). Pendekkan video / perkecil file, lalu upload lagi.";
@@ -878,6 +886,101 @@
           return "Upload gagal: koneksi terputus di tengah upload. Video terlalu panjang atau file terlalu besar juga bisa membuat upload gagal / overload. Pendekkan/perkecil file, cek sinyal, lalu coba lagi.";
         }
         return "Upload gagal. Biasanya karena video terlalu panjang atau file terlalu besar (upload overload). Pendekkan/perkecil file, cek sinyal, lalu coba lagi.";
+      }
+
+      function describeProjectStartError(err) {
+        const msg = err && err.message ? err.message : "";
+        if (/timeout/i.test(msg)) return "Gagal memulai upload: server terlalu lama merespons. Cek sinyal lalu coba lagi.";
+        if (/Network error/i.test(msg)) return "Gagal memulai upload: tidak bisa terhubung ke server. Cek sinyal lalu coba lagi.";
+        if (err && err.status) return `Gagal memulai upload (kode ${err.status}). Coba lagi.`;
+        return "Gagal memulai upload project. Coba lagi.";
+      }
+
+      async function requestProjectApi(url, body) {
+        let res;
+        try {
+          res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        } catch (e) {
+          throw new Error("Network error");
+        }
+
+        let json = null;
+        try {
+          json = await res.json();
+        } catch (e) {}
+
+        if (!res.ok || !json || json.success === false) {
+          const apiErr = new Error((json && json.error) || `Upload error (${res.status})`);
+          apiErr.status = res.status;
+          apiErr.code = json && json.code;
+          apiErr.details = json;
+          throw apiErr;
+        }
+
+        return json || {};
+      }
+
+      async function rollbackProject(folder, token) {
+        for (let attempt = 1; attempt <= PROJECT_ROLLBACK_ATTEMPTS; attempt++) {
+          try {
+            const res = await fetch(PROJECT_ROLLBACK_API, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ folder, token }),
+            });
+
+            let json = null;
+            try {
+              json = await res.json();
+            } catch (e) {}
+
+            if (res.ok && json && json.success !== false) return true;
+
+            // 409 = sesi sudah diganti upload lain; jangan hapus project lain.
+            if (res.status === 409) return false;
+          } catch (e) {
+            // coba lagi
+          }
+
+          if (attempt < PROJECT_ROLLBACK_ATTEMPTS) {
+            await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+          }
+        }
+
+        return false;
+      }
+
+      async function commitProject(folder, token, expectedPublicIds) {
+        let lastError = null;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            return await requestProjectApi(PROJECT_COMMIT_API, {
+              folder,
+              token,
+              expectedPublicIds,
+            });
+          } catch (e) {
+            lastError = e;
+            if (e && e.status === 409) break;
+            if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+        }
+        throw lastError;
+      }
+
+      async function isProjectListed(folder) {
+        try {
+          const res = await fetch(PROJECTS_API, { cache: "no-store" });
+          if (!res.ok) return false;
+          const json = await res.json();
+          return !!(json && json.success && Array.isArray(json.data) && json.data.includes(folder));
+        } catch (e) {
+          return false;
+        }
       }
 
       if (browserWarningEl && isInAppBrowser()) {
@@ -1233,6 +1336,8 @@
       let uploadRunId = 0;
       let uploading = false;
       let uploadCancelled = false;
+      let uploadPoolStop = false;
+      let activeProjectSession = null;
 
       function formatProgressSize(bytes) {
         const value = Math.max(0, Number(bytes) || 0) / (1024 * 1024);
@@ -1272,10 +1377,15 @@
 
       function cancelUpload() {
         if (!uploading) return;
+        if (activeProjectSession && activeProjectSession.committing) return;
 
         uploadCancelled = true;
+        uploadPoolStop = true;
         uploadRunId += 1;
         uploading = false;
+
+        const session = activeProjectSession;
+        activeProjectSession = null;
 
         if (btnCancelUploadEl) {
           btnCancelUploadEl.disabled = true;
@@ -1292,6 +1402,14 @@
 
         hideLoading();
         resetLoadingUI();
+
+        if (session && !session.finalized) {
+          rollbackProject(session.folder, session.token).then((ok) => {
+            if (!ok) {
+              alert("Upload dibatalkan, tapi pembersihan sisa file belum selesai. Project tetap disembunyikan dan namanya bisa dipakai lagi; upload ulang dengan nama yang sama akan membersihkan sisanya.");
+            }
+          });
+        }
       }
 
       function showSuccessOverlay() {
@@ -1384,10 +1502,11 @@
         let lastError = null;
         for (let attempt = 1; attempt <= UPLOAD_MAX_ATTEMPTS; attempt++) {
           if (runId !== uploadRunId) throw new DOMException("Upload cancelled", "AbortError");
+          if (uploadPoolStop) throw new DOMException("Upload stopped", "AbortError");
           try {
             return await uploadWithProgress(job, runId, onProgress, onDone);
           } catch (e) {
-            if (runId !== uploadRunId || (e && e.name === "AbortError")) throw e;
+            if (runId !== uploadRunId || uploadPoolStop || (e && e.name === "AbortError")) throw e;
             lastError = e;
             if (attempt >= UPLOAD_MAX_ATTEMPTS) break;
             if (onRetryStart) onRetryStart();
@@ -1398,13 +1517,35 @@
         throw lastError;
       }
 
+      function abortActiveUploadXhrs() {
+        const xhrs = activeUploadXhrs.slice();
+        activeUploadXhrs = [];
+        xhrs.forEach((xhr) => {
+          try {
+            xhr.abort();
+          } catch (e) {}
+        });
+      }
+
       async function runUploadPool(jobs, startJob) {
         let nextIndex = 0;
+        let firstError = null;
         const worker = async () => {
-          while (true) {
+          while (!firstError) {
             const index = nextIndex++;
             if (index >= jobs.length) return;
-            await startJob(jobs[index], index);
+            try {
+              await startJob(jobs[index], index);
+            } catch (e) {
+              if (!firstError) {
+                firstError = e;
+                // Hentikan file lain yang masih berjalan supaya tidak ada file
+                // yang selesai upload setelah rollback project dijalankan.
+                uploadPoolStop = true;
+                abortActiveUploadXhrs();
+              }
+              return;
+            }
           }
         };
         const workers = [];
@@ -1412,6 +1553,7 @@
           workers.push(worker());
         }
         await Promise.all(workers);
+        if (firstError) throw firstError;
       }
 
       async function upload() {
@@ -1431,10 +1573,46 @@
         hidePopup();
         uploading = true;
         uploadCancelled = false;
+        uploadPoolStop = false;
         activeUploadXhrs = [];
         const runId = ++uploadRunId;
 
         const cleanName = sanitizeProjectName(rawName);
+
+        // Mulai sesi upload di server. Project baru belum dianggap ada sampai commit.
+        let begin = null;
+        try {
+          begin = await requestProjectApi(PROJECT_BEGIN_API, { folder: cleanName });
+        } catch (e) {
+          if (runId === uploadRunId) {
+            uploading = false;
+            if (e && e.code === "PROJECT_NAME_USED") {
+              existingProjectNames = null;
+              fieldHintEl.textContent = "Nama project ini telah digunakan";
+              fieldHintEl.classList.add("error");
+              projectNameEl.focus();
+              showPopup();
+            } else {
+              alert(describeProjectStartError(e));
+            }
+          }
+          return;
+        }
+
+        // Kalau dibatalkan saat persiapan, hapus marker pending yang sempat dibuat.
+        if (runId !== uploadRunId || uploadCancelled) {
+          if (begin && begin.token) rollbackProject(cleanName, begin.token);
+          return;
+        }
+
+        const session = {
+          folder: cleanName,
+          token: begin.token,
+          runId,
+          committing: false,
+          finalized: false,
+        };
+        activeProjectSession = session;
 
         // Format file: `nama_project-1.jpg`, `nama_project-2.jpg`, dst.
         const jobs = [];
@@ -1443,12 +1621,14 @@
           const formData = new FormData();
           formData.append("file", file);
           formData.append("upload_preset", UPLOAD_PRESET);
-          formData.append("public_id", `${cleanName}-${index + 1}.jpg`);
+          const publicId = `${cleanName}-${index + 1}.jpg`;
+          formData.append("public_id", publicId);
 
           jobs.push({
             url: `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
             formData,
             size: file.size || 0,
+            publicId,
           });
         });
 
@@ -1456,12 +1636,14 @@
           const formData = new FormData();
           formData.append("file", file);
           formData.append("upload_preset", UPLOAD_PRESET);
-          formData.append("public_id", `${cleanName}-video-${index + 1}`);
+          const publicId = `${cleanName}-video-${index + 1}`;
+          formData.append("public_id", publicId);
 
           jobs.push({
             url: `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`,
             formData,
             size: file.size || 0,
+            publicId,
           });
         });
 
@@ -1515,6 +1697,17 @@
             loadingDetailEl.textContent = `${jobs.length}/${jobs.length} file · ${formatProgressSize(totalBytes)} / ${formatProgressSize(totalBytes)}`;
           }
 
+          // Semua file selesai: finalisasi project di server. Kalau gagal, rollback.
+          session.committing = true;
+          if (btnCancelUploadEl) btnCancelUploadEl.disabled = true;
+          if (loadingDetailEl) loadingDetailEl.textContent = "Menyimpan project...";
+
+          await commitProject(cleanName, begin.token, jobs.map((job) => job.publicId));
+
+          if (runId !== uploadRunId) return;
+
+          session.finalized = true;
+          activeProjectSession = null;
           uploading = false;
           hideLoading();
           showSuccessOverlay();
@@ -1522,9 +1715,30 @@
           if (runId !== uploadRunId || uploadCancelled || (e && e.name === "AbortError")) {
             return;
           }
+
+          // Kalau commit sebenarnya sudah sukses tapi respons terputus, anggap sukses.
+          if (session.committing) {
+            const alreadyCommitted = await isProjectListed(cleanName);
+            if (alreadyCommitted) {
+              session.finalized = true;
+              activeProjectSession = null;
+              uploading = false;
+              hideLoading();
+              showSuccessOverlay();
+              return;
+            }
+          }
+
           uploading = false;
+          if (loadingDetailEl) loadingDetailEl.textContent = "Membersihkan sisa upload...";
+          const cleanupOk = await rollbackProject(cleanName, begin.token);
+          if (activeProjectSession === session) activeProjectSession = null;
           hideLoading();
-          alert(describeUploadError(e));
+
+          const cleanupNote = cleanupOk
+            ? "Semua file dari upload yang gagal sudah dihapus. Nama project bisa dipakai lagi."
+            : "Pembersihan otomatis belum selesai, tapi project tetap disembunyikan dan namanya bisa dipakai lagi. Upload ulang dengan nama yang sama akan membersihkan sisanya.";
+          alert(`${describeUploadError(e)}\n\n${cleanupNote}`);
         }
       }
 
