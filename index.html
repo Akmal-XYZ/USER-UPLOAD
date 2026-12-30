@@ -1024,6 +1024,21 @@
         return `${Math.max(0.1, Math.round(mb * 10) / 10).toFixed(1)} MB`;
       }
 
+      function formatTotalMediaSize(bytes) {
+        const mb = (Number(bytes) || 0) / (1024 * 1024);
+        if (mb >= 1024) {
+          const gb = Math.round((mb / 1024) * 100) / 100;
+          return `${gb} GB`;
+        }
+        return formatSizeMB(bytes);
+      }
+
+      function totalMediaNote(totalBytes, fileCount) {
+        if (!(totalBytes > 0)) return "";
+        const countText = fileCount ? ` (${fileCount} file)` : "";
+        return `\n\nTotal ukuran media: ${formatTotalMediaSize(totalBytes)}${countText}. Kegedean — perkecil / pendekkan file dulu sebelum upload lagi.`;
+      }
+
       function shakeBrowserWarning() {
         const warning = document.getElementById("browserWarning");
         if (!warning) return;
@@ -1583,6 +1598,9 @@
         const runId = ++uploadRunId;
 
         const cleanName = sanitizeProjectName(rawName);
+        const mediaFiles = filesArray.concat(videosArray);
+        const totalMediaBytes = mediaFiles.reduce((sum, file) => sum + (file.size || 0), 0);
+        const totalMediaCount = mediaFiles.length;
 
         // Mulai sesi upload di server. Project baru belum dianggap ada sampai commit.
         let begin = null;
@@ -1598,7 +1616,7 @@
               projectNameEl.focus();
               showPopup();
             } else {
-              alert(describeProjectStartError(e));
+              alert(describeProjectStartError(e) + totalMediaNote(totalMediaBytes, totalMediaCount));
             }
           }
           return;
@@ -1751,7 +1769,7 @@
           const cleanupNote = cleanupOk
             ? "Semua file dari upload yang gagal sudah dihapus. Nama project bisa dipakai lagi."
             : "Pembersihan otomatis belum selesai, tapi project tetap disembunyikan dan namanya bisa dipakai lagi. Upload ulang dengan nama yang sama akan membersihkan sisanya.";
-          alert(`${describeUploadError(e)}\n\n${cleanupNote}`);
+          alert(`${describeUploadError(e)}${totalMediaNote(totalMediaBytes, totalMediaCount)}\n\n${cleanupNote}`);
         }
       }
 
